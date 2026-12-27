@@ -571,6 +571,16 @@ impl<'d, T: Instance, I: Interface> Ltdc<'d, T, I> {
     ///
     /// clut - a 256 length color look-up table applies to L8, AL44 and AL88 pixel format and will default to greyscale if `None` supplied and these pixel formats are used
     pub fn init_layer(&mut self, layer_config: &LtdcLayerConfig, clut: Option<&[RgbColor]>) {
+        let width = layer_config.window_x1 - layer_config.window_x0;
+        let pitch = width * layer_config.pixel_format.bytes_per_pixel() as u16;
+        self.init_layer_with_pitch(layer_config, clut, pitch);
+    }
+
+    /// Initialise and enable the layer, with a framebuffer whose lines are `pitch` bytes apart
+    ///
+    /// Use this instead of [`init_layer`](Self::init_layer) when the framebuffer lines are longer than the window,
+    /// for example when the framebuffer is read through the GFXMMU.
+    pub fn init_layer_with_pitch(&mut self, layer_config: &LtdcLayerConfig, clut: Option<&[RgbColor]>, pitch: u16) {
         let ltdc = T::regs();
         let layer = ltdc.layer(layer_config.layer as usize);
 
@@ -628,7 +638,7 @@ impl<'d, T: Instance, I: Interface> Ltdc<'d, T, I> {
 
         // framebuffer pitch and line length
         layer.cfblr().modify(|w| {
-            w.set_cfbp(width * bytes_per_pixel);
+            w.set_cfbp(pitch);
             #[cfg(ltdc_v1_3)]
             w.set_cfbll(width * bytes_per_pixel + 7);
             #[cfg(ltdc_v1)]

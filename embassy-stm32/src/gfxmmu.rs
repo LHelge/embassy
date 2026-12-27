@@ -39,7 +39,7 @@ impl BufferConfig {
     /// Encode `base_addr` into BCR register fields.
     fn encode(self) -> (u32, u16) {
         let pbo = (self.base_addr >> 4) & 0x0007_ffff;
-        let pbba = ((self.base_addr >> 22) & 0x01ff) as u16;
+        let pbba = ((self.base_addr >> 23) & 0x01ff) as u16;
         (pbo, pbba)
     }
 }
@@ -52,9 +52,9 @@ pub struct Config {
     pub block_mode_192: bool,
     /// Enable the cache unit.
     ///
-    /// Not available on N6 (`gfxmmu_n6`): the block has no cache controller,
-    /// so this field doesn't exist for that variant.
-    #[cfg(gfxmmu_v2)]
+    /// Not available on N6 (`gfxmmu_n6`) and STM32U5Fx/5Gx: the block has no cache
+    /// controller, so this field doesn't exist for those chips.
+    #[cfg(all(gfxmmu_v2, not(any(stm32u5f7, stm32u5f9, stm32u5g7, stm32u5g9))))]
     pub cache_enable: bool,
     /// Default 32-bit fill value for unmapped blocks.
     pub default_value: u32,
@@ -64,7 +64,7 @@ impl Default for Config {
     fn default() -> Self {
         Self {
             block_mode_192: true,
-            #[cfg(gfxmmu_v2)]
+            #[cfg(all(gfxmmu_v2, not(any(stm32u5f7, stm32u5f9, stm32u5g7, stm32u5g9))))]
             cache_enable: true,
             default_value: 0,
         }
@@ -81,8 +81,8 @@ pub struct LutLine {
     pub first_block: u8,
     /// Last valid block index within the line.
     pub last_block: u8,
-    /// Line offset in blocks from the physical buffer base (block 0 of this line).
-    pub line_offset_blocks: u32,
+    /// Offset of block 0 of this line from the physical buffer base, in blocks.
+    pub line_offset_blocks: i32,
 }
 
 /// GFXMMU driver.
@@ -111,6 +111,7 @@ impl<'d, T: Instance> Gfxmmu<'d, T> {
                 } else {
                     Bm192::Blocks256
                 });
+                #[cfg(all(gfxmmu_v2, not(any(stm32u5f7, stm32u5f9, stm32u5g7, stm32u5g9))))]
                 w.set_ce(config.cache_enable);
             }
             #[cfg(gfxmmu_n6)]
@@ -145,7 +146,9 @@ impl<'d, T: Instance> Gfxmmu<'d, T> {
             w.set_fvb(entry.first_block);
             w.set_lvb(entry.last_block);
         });
-        T::regs().luth(line).write(|w| w.set_lo(entry.line_offset_blocks));
+        T::regs()
+            .luth(line)
+            .write(|w| w.set_lo(entry.line_offset_blocks as u32));
     }
 
     /// Configure a contiguous linear framebuffer in buffer slot 0.
@@ -164,7 +167,7 @@ impl<'d, T: Instance> Gfxmmu<'d, T> {
 
         let bytes_per_line = width_px as u32 * bytes_per_pixel as u32;
         let blocks_per_line =
-            ((bytes_per_line + BLOCK_SIZE - 1) / BLOCK_SIZE).min(if block_mode_192 { 192 } else { 256 }) as u8;
+            ((bytes_per_line + BLOCK_SIZE - 1) / BLOCK_SIZE).min(if block_mode_192 { 192 } else { 256 });
 
         for line in 0..height as usize {
             self.set_lut_line(
@@ -172,8 +175,8 @@ impl<'d, T: Instance> Gfxmmu<'d, T> {
                 LutLine {
                     enabled: true,
                     first_block: 0,
-                    last_block: blocks_per_line.saturating_sub(1),
-                    line_offset_blocks: (line as u32) * blocks_per_line as u32,
+                    last_block: blocks_per_line.saturating_sub(1) as u8,
+                    line_offset_blocks: (line as u32 * blocks_per_line) as i32,
                 },
             );
         }
@@ -181,8 +184,8 @@ impl<'d, T: Instance> Gfxmmu<'d, T> {
 
     /// Flush the cache (blocks until complete).
     ///
-    /// Not available on N6 (`gfxmmu_n6`): the block has no cache controller.
-    #[cfg(gfxmmu_v2)]
+    /// Not available on N6 (`gfxmmu_n6`) and STM32U5Fx/5Gx: the block has no cache controller.
+    #[cfg(all(gfxmmu_v2, not(any(stm32u5f7, stm32u5f9, stm32u5g7, stm32u5g9))))]
     pub fn flush_cache(&mut self) {
         let regs = T::regs();
         regs.ccr().modify(|w| w.set_ff(true));
@@ -191,8 +194,8 @@ impl<'d, T: Instance> Gfxmmu<'d, T> {
 
     /// Invalidate the cache (blocks until complete).
     ///
-    /// Not available on N6 (`gfxmmu_n6`): the block has no cache controller.
-    #[cfg(gfxmmu_v2)]
+    /// Not available on N6 (`gfxmmu_n6`) and STM32U5Fx/5Gx: the block has no cache controller.
+    #[cfg(all(gfxmmu_v2, not(any(stm32u5f7, stm32u5f9, stm32u5g7, stm32u5g9))))]
     pub fn invalidate_cache(&mut self) {
         let regs = T::regs();
         regs.ccr().modify(|w| w.set_fi(true));
