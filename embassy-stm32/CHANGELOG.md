@@ -26,6 +26,12 @@ LTDC / DMA2D:
 - fix: stm32/ltdc: `set_buffer` no longer panics (`unreachable!`) after `wait_line`. The line interrupt is now one-shot and `set_buffer` ignores the line flag.
 - fix: stm32/dma2d: `PixelFormat::Rgb888` is 3 bytes (6 nibbles) per pixel, so `Buffer2D::region` points at the right pixel.
 
+DSIHOST:
+- feat: stm32/dsihost (U5): power up and start the D-PHY, and set the DSI PLL band, charge pump and loop filter from `rcc.dsi`. The PHY starts from PLL3P, so `rcc.pll3` must set `divp` when `rcc.dsi` is used.
+- feat: stm32/dsihost: `DsiHostPhyConfig::swap_clock_pins` and `swap_data_pins` swap the two pins of a lane.
+- change: stm32/dsihost: `DsiHostPhyConfig` is `#[non_exhaustive]` and is created with `DsiHostPhyConfig::new(lanes, timings)`. The lane transition times are moved to `DsiHostPhyTimings`.
+- fix: stm32/dsihost: long writes wait for space in the payload FIFO before each word. Before, they checked the command FIFO, which does not hold the payload. A timeout while writing the payload returns `Error::FifoTimeout` instead of panicking.
+
 NPU:
 - feat: stm32/npu: run a network compiled to streaming-engine epochs (without `--enable-epoch-controller`). `EpochBlock::streaming` carries the generated pre-op, post-op, and the output-engine wait mask. `Npu::run_streaming_epoch` arms that mask, runs the pre-op, and sleeps until those engines complete. `Npu::run_network` dispatches streaming-engine blocks the same way. The driver still does not program the NPU units; that sequence stays in the generated pre-op.
 - change: stm32/npu: `EpochBlock` has a `streng_mask` field. `hw`, `hw_with`, and `sw` set it to 0. A struct literal must include it.
