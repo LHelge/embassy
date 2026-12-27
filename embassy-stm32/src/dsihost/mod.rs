@@ -341,6 +341,7 @@ impl<'d, T: Instance> DsiHost<'d, T> {
         assert!(data.len() >= 2);
 
         self.wait_command_fifo_empty()?;
+        self.wait_payload_write_fifo_not_full()?;
 
         // Note: CubeMX example "NbParams" is always one LESS than params.len()
         // DCS code (last element of params) must be on payload byte 1 and if we have only 2 more params,
@@ -358,8 +359,6 @@ impl<'d, T: Instance> DsiHost<'d, T> {
             w.set_data(0, address);
         });
 
-        self.wait_command_fifo_empty()?;
-
         // These steps are only necessary if more than 1x 4 bytes need to go into the FIFO
         if data.len() >= 4 {
             // Generate an iterator that iterates over chunks of exactly 4 bytes
@@ -369,20 +368,18 @@ impl<'d, T: Instance> DsiHost<'d, T> {
 
             // Keep filling the buffer with remaining data
             for param in iter {
-                self.wait_command_fifo_not_full()?;
+                self.wait_payload_write_fifo_not_full()?;
                 T::regs().gpdr().write(|w| {
                     w.set_data(3, param[3]);
                     w.set_data(2, param[2]);
                     w.set_data(1, param[1]);
                     w.set_data(0, param[0]);
                 });
-
-                self.wait_command_fifo_empty().unwrap();
             }
 
             // If the remaining data was not divisible by 4 we get a remainder
             if remainder.len() >= 1 {
-                self.wait_command_fifo_not_full()?;
+                self.wait_payload_write_fifo_not_full()?;
                 T::regs().gpdr().write(|w| {
                     if let Some(x) = remainder.get(2) {
                         w.set_data(2, *x);
@@ -392,9 +389,11 @@ impl<'d, T: Instance> DsiHost<'d, T> {
                     }
                     w.set_data(0, remainder[0]);
                 });
-                self.wait_command_fifo_empty().unwrap();
             }
         }
+
+        self.wait_command_fifo_empty()?;
+
         // Configure the packet to send a long DCS command
         self.config_packet_header(
             channel_id,
@@ -496,10 +495,10 @@ impl<'d, T: Instance> DsiHost<'d, T> {
         Err(Error::FifoTimeout)
     }
 
-    fn wait_command_fifo_not_full(&self) -> Result<(), Error> {
+    fn wait_payload_write_fifo_not_full(&self) -> Result<(), Error> {
         for _ in 1..1000 {
-            // Wait for Command FIFO not empty
-            if !T::regs().gpsr().read().cmdff() {
+            // Wait for payload write FIFO not full
+            if !T::regs().gpsr().read().pwrff() {
                 return Ok(());
             }
             block_for_us(1_000);
