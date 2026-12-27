@@ -25,6 +25,13 @@ H5:
 LTDC / DMA2D:
 - fix: stm32/ltdc: `set_buffer` no longer panics (`unreachable!`) after `wait_line`. The line interrupt is now one-shot and `set_buffer` ignores the line flag.
 - fix: stm32/dma2d: `PixelFormat::Rgb888` is 3 bytes (6 nibbles) per pixel, so `Buffer2D::region` points at the right pixel.
+- feat: stm32/ltdc: `init_layer_with_pitch` sets up a layer whose framebuffer lines are longer than the window, for example a framebuffer read through the GFXMMU.
+
+GFXMMU:
+- fix: stm32/gfxmmu: `BufferConfig::base_addr` was encoded one bit off, so a buffer at `0x2000_0000` was mapped to `0x4000_0000`.
+- fix: stm32/gfxmmu: `configure_linear_framebuffer` mapped only one block per line when a line used all 256 blocks.
+- change: stm32/gfxmmu: `LutLine::line_offset_blocks` is an `i32`. The offset is negative when a line starts further into the line than the number of blocks stored before it, as on the first lines of a round display.
+- change: stm32/gfxmmu (U5F, U5G): remove `Config::cache_enable`, `flush_cache` and `invalidate_cache`. The GFXMMU of these chips does not have this cache.
 
 DSIHOST:
 - feat: stm32/dsihost (U5): power up and start the D-PHY, and set the DSI PLL band, charge pump and loop filter from `rcc.dsi`. The PHY starts from PLL3P, so `rcc.pll3` must set `divp` when `rcc.dsi` is used.
