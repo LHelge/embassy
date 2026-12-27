@@ -644,6 +644,12 @@ pub(crate) unsafe fn init(config: Config) {
         super::disable_hsi48();
     }
 
+    #[cfg(dsihost)]
+    assert!(
+        config.dsi.is_none() || pll3.p.is_some(),
+        "DSI requires PLL3P to be enabled"
+    );
+
     config.mux.init();
 
     set_clocks!(

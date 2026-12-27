@@ -10,6 +10,8 @@ use embassy_sync::waitqueue::AtomicWaker;
 use crate::dsihost::panel::DsiPanel;
 use crate::gpio::{AfType, Flex};
 use crate::interrupt::typelevel::Interrupt;
+#[cfg(dsihost_u5)]
+use crate::pac::dsihost::vals::{PllChargePump, PllLoopFilter, VcoBand};
 use crate::peripherals::{self};
 use crate::rcc::dsi::DSI_CONFIG;
 use crate::rcc::{self, RccPeripheral};
@@ -18,7 +20,7 @@ use crate::wait::block_for_us;
 use crate::{Peri, interrupt};
 
 mod phy;
-pub use phy::{DsiHostPhyConfig, DsiHostPhyLanes};
+pub use phy::{DsiHostPhyConfig, DsiHostPhyLanes, DsiHostPhyTimings};
 
 mod mode;
 pub use mode::{
@@ -120,6 +122,9 @@ impl<'d, T: Instance> DsiHost<'d, T> {
     async fn enable_pll(&self) {
         let config = unsafe { DSI_CONFIG }.unwrap();
 
+        #[cfg(dsihost_u5)]
+        let hse = unsafe { rcc::get_freqs() }.hse.to_hertz().unwrap();
+
         // Set the PLL configuration
         T::regs().wrpcr().modify(|w| {
             w.set_ndiv(config.ndiv);
@@ -134,7 +139,24 @@ impl<'d, T: Instance> DsiHost<'d, T> {
             {
                 w.set_idf(config.idf);
                 w.set_odf(config.odf);
+                w.set_bc(match config.vco(hse).0 {
+                    ..800_000_000 => VcoBand::Mhz500to800,
+                    _ => VcoBand::Mhz800to1000,
+                });
             }
+        });
+
+        #[cfg(dsihost_u5)]
+        T::regs().wptr().modify(|w| {
+            let (lpf, cp) = match config.pfd(hse).0 {
+                ..4_400_000 => (PllLoopFilter::Mhz2to4_4, PllChargePump::Mhz2to4_4and14_1to30_9),
+                ..14_100_000 => (PllLoopFilter::Mhz4_4to30_9, PllChargePump::Mhz4_4to14_1),
+                ..30_900_000 => (PllLoopFilter::Mhz4_4to30_9, PllChargePump::Mhz2to4_4and14_1to30_9),
+                ..45_700_000 => (PllLoopFilter::Mhz30_9to50, PllChargePump::Mhz30_9to45_7),
+                _ => (PllLoopFilter::Mhz30_9to50, PllChargePump::Mhz45_7to50),
+            };
+            w.set_lpf(lpf);
+            w.set_cp(cp);
         });
 
         poll_fn(|cx| {
@@ -179,7 +201,13 @@ impl<'d, T: Instance> DsiHost<'d, T> {
         #[cfg(dsihost_v1)]
         self.enable_regulator().await;
 
+        #[cfg(dsihost_u5)]
+        self.power_up_phy().await;
+
         self.enable_pll().await;
+
+        #[cfg(dsihost_u5)]
+        self.start_phy(phy_config).await?;
 
         self.phy_init(phy_config);
 
@@ -564,6 +592,9 @@ pub enum Error {
     ReadTimeout,
     /// Color coding not supported by panel
     ColorNotSupported,
+    /// Waiting for PHY lane stop state timed out
+    #[cfg(dsihost_u5)]
+    PhyTimeout,
 }
 
 impl<'d, T: Instance> Drop for DsiHost<'d, T> {

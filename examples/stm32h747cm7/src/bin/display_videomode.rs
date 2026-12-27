@@ -9,7 +9,9 @@ use defmt::info;
 use defmt_rtt as _;
 use embassy_executor::Spawner;
 use embassy_stm32::dsihost::panel::DsiPanel;
-use embassy_stm32::dsihost::{self, DsiColor, DsiHost, DsiHostMode, DsiHostPhyConfig, DsiHostPhyLanes, DsiVideoConfig};
+use embassy_stm32::dsihost::{
+    self, DsiColor, DsiHost, DsiHostMode, DsiHostPhyConfig, DsiHostPhyLanes, DsiHostPhyTimings, DsiVideoConfig,
+};
 use embassy_stm32::fmc::Fmc;
 use embassy_stm32::gpio::Output;
 use embassy_stm32::ltdc::{self, Ltdc, LtdcLayer, LtdcLayerConfig, PixelFormat};
@@ -193,21 +195,15 @@ async fn main(_spawner: Spawner) {
         .unwrap();
 
     // Initialize DSI PHY configuration struct
-    let dsi_phy_config = DsiHostPhyConfig {
-        lanes: DsiHostPhyLanes::Two,
-        stop_wait_time: 10,
-        acr: false,
-        crc_rx: false,
-        ecc_rx: false,
-        eotp_rx: false,
-        eotp_tx: false,
-        bta: false,
-        clock_hs2lp: 20,
-        clock_lp2hs: 20,
-        data_hs2lp: 20,
-        data_lp2hs: 18,
-        data_mrd: 0,
-    };
+    let dsi_phy_config = DsiHostPhyConfig::new(
+        DsiHostPhyLanes::Two,
+        DsiHostPhyTimings {
+            clock_hs2lp: 20,
+            clock_lp2hs: 20,
+            data_hs2lp: 20,
+            data_lp2hs: 18,
+        },
+    );
 
     let mut video_config = DsiVideoConfig::default();
     video_config.mode = embassy_stm32::dsihost::DsiVideoMode::Burst;

@@ -112,6 +112,7 @@ impl DsiHostPllConfig {
 }
 
 /// Enable the DSIHOST PLL
+#[cfg(dsihost_v1)]
 pub fn configure_pll(hse: Option<Hertz>, config: DsiHostPllConfig) -> Hertz {
     let pll_vco = hse.expect("DSI requires configured HSE") * config.idf * config.ndiv * 2u32;
 
@@ -125,12 +126,6 @@ pub fn configure_pll(hse: Option<Hertz>, config: DsiHostPllConfig) -> Hertz {
         "DSI PLL VCO must be >= 1GHz and <= 2GHz"
     );
 
-    #[cfg(dsihost_u5)]
-    {
-        assert!(config.idf <= 511, "DSI PLL input division factor must be <= 511");
-        assert!(config.odf <= 511, "DSI PLL output division factor must be <= 511");
-    }
-
     let pll_freq = pll_vco / 2u32 * config.odf;
 
     #[cfg(feature = "defmt")]
@@ -141,6 +136,80 @@ pub fn configure_pll(hse: Option<Hertz>, config: DsiHostPllConfig) -> Hertz {
     assert!(
         pll_freq >= Hertz::khz(62_500) && pll_freq <= Hertz::mhz(1000),
         "DSI PLL output must be >= 62.5MHz and <= 1GHz"
+    );
+
+    unsafe { DSI_CONFIG = Some(config) };
+
+    pll_freq
+}
+
+#[cfg(dsihost_u5)]
+impl DsiHostPllConfig {
+    pub(crate) fn pfd(&self, hse: Hertz) -> Hertz {
+        hse / self.idf
+    }
+
+    pub(crate) fn vco(&self, hse: Hertz) -> Hertz {
+        let mul = u32::from(self.ndiv) * 2;
+        let idf = u32::from(self.idf);
+        Hertz(
+            (hse.0 / idf)
+                .saturating_mul(mul)
+                .saturating_add((hse.0 % idf) * mul / idf),
+        )
+    }
+}
+
+#[cfg(dsihost_u5)]
+pub(crate) fn select_kernel_clock(source: crate::pac::rcc::vals::Dsisel) {
+    critical_section::with(|_| crate::pac::RCC.ccipr2().modify(|w| w.set_dsisel(source)));
+}
+
+#[cfg(dsihost_u5)]
+pub fn configure_pll(hse: Option<Hertz>, config: DsiHostPllConfig) -> Hertz {
+    let hse = hse.expect("DSI requires configured HSE");
+
+    assert!(
+        config.idf >= 1 && config.idf <= 511,
+        "DSI PLL input division factor must be 1 <= idf <= 511"
+    );
+    assert!(
+        config.odf >= 1 && config.odf <= 511,
+        "DSI PLL output division factor must be 1 <= odf <= 511"
+    );
+    assert!(
+        hse >= Hertz::mhz(4) && hse <= Hertz::mhz(48),
+        "DSI PLL input must be >= 4MHz and <= 48MHz"
+    );
+
+    let pll_pfd = config.pfd(hse);
+    assert!(
+        pll_pfd >= Hertz::mhz(2) && pll_pfd <= Hertz::mhz(48),
+        "DSI PLL PFD must be >= 2MHz and <= 48MHz"
+    );
+
+    let pll_vco = config.vco(hse);
+
+    #[cfg(feature = "defmt")]
+    {
+        debug!("DSI PLL VCO: {} MHz", pll_vco / Hertz::mhz(1));
+    }
+
+    assert!(
+        pll_vco >= Hertz::mhz(500) && pll_vco <= Hertz::mhz(1000),
+        "DSI PLL VCO must be >= 500MHz and <= 1GHz"
+    );
+
+    let pll_freq = pll_vco / config.odf;
+
+    #[cfg(feature = "defmt")]
+    {
+        debug!("DSI PLL Output: {} MHz", pll_freq / Hertz::mhz(1));
+    }
+
+    assert!(
+        pll_freq >= Hertz::mhz(80) && pll_freq <= Hertz::mhz(500),
+        "DSI PLL output must be >= 80MHz and <= 500MHz"
     );
 
     unsafe { DSI_CONFIG = Some(config) };
